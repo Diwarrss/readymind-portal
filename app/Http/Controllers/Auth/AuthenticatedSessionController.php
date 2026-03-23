@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Auth;
 
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Auth\LoginRequest;
+use App\Models\Tenant;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -24,6 +25,7 @@ class AuthenticatedSessionController extends Controller
 
         if (Auth::guard('web')->check()) {
             $user = Auth::guard('web')->user();
+
             return redirect()->intended(
                 $user?->hasRole('admin') ? route('admin.dashboard') : route('dashboard')
             );
@@ -31,7 +33,9 @@ class AuthenticatedSessionController extends Controller
 
         return Inertia::render('Auth/Login', [
             'canResetPassword' => Route::has('password.request'),
+            'canRegister' => Route::has('register'),
             'status' => session('status'),
+            'tenants' => Tenant::orderBy('name')->get(['id', 'code', 'name']),
         ]);
     }
 

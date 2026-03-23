@@ -14,6 +14,10 @@ class LicenseSubscription extends Model
         'offer_name',
         'quantity',
         'status',
+        'cancellation_allowed_until_date',
+        'creation_date',
+        'refundable_quantity',
+        'etag',
         'raw_data',
         'synced_at',
     ];
@@ -23,6 +27,8 @@ class LicenseSubscription extends Model
         return [
             'raw_data' => 'array',
             'synced_at' => 'datetime',
+            'cancellation_allowed_until_date' => 'datetime',
+            'creation_date' => 'datetime',
         ];
     }
 

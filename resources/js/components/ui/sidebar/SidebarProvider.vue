@@ -5,6 +5,18 @@ import { TooltipProvider } from 'reka-ui'
 import { computed, type HTMLAttributes, type Ref, ref } from 'vue'
 import { provideSidebarContext, SIDEBAR_COOKIE_MAX_AGE, SIDEBAR_COOKIE_NAME, SIDEBAR_KEYBOARD_SHORTCUT, SIDEBAR_WIDTH, SIDEBAR_WIDTH_ICON } from './utils'
 
+function getInitialOpen(): boolean {
+  if (typeof document === 'undefined') return true
+  const cookies = Object.fromEntries(
+    document.cookie.split('; ').map((c) => {
+      const [key, ...v] = c.split('=')
+      return [key, v.join('=')]
+    })
+  )
+  const value = cookies[SIDEBAR_COOKIE_NAME]
+  return value != null ? value === 'true' : true
+}
+
 const props = withDefaults(defineProps<{
   defaultOpen?: boolean
   open?: boolean
@@ -22,7 +34,7 @@ const isMobile = useMediaQuery('(max-width: 768px)')
 const openMobile = ref(false)
 
 const open = useVModel(props, 'open', emits, {
-  defaultValue: props.defaultOpen ?? false,
+  defaultValue: getInitialOpen(),
   passive: (props.open === undefined) as false,
 }) as Ref<boolean>
 

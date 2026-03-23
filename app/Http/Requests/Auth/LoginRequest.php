@@ -2,10 +2,13 @@
 
 namespace App\Http\Requests\Auth;
 
+use App\Models\Customer;
+use App\Models\Tenant;
 use Illuminate\Auth\Events\Lockout;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
@@ -30,6 +33,7 @@ class LoginRequest extends FormRequest
         return [
             'email' => ['required', 'string', 'email'],
             'password' => ['required', 'string'],
+            'tenant_code' => ['nullable', 'string', 'max:10'],
         ];
     }
 
@@ -49,13 +53,29 @@ class LoginRequest extends FormRequest
         // Try admin (users) first
         if (Auth::guard('web')->attempt($credentials, $remember)) {
             RateLimiter::clear($this->throttleKey());
+
             return;
         }
 
-        // Try customer
-        if (Auth::guard('customer')->attempt($credentials, $remember)) {
-            RateLimiter::clear($this->throttleKey());
-            return;
+        $tenantCode = strtoupper((string) $this->input('tenant_code', ''));
+
+        // Try customer scoped by tenant code to avoid cross-tenant auth collisions.
+        if ($tenantCode !== '') {
+            $tenant = Tenant::query()->where('code', $tenantCode)->first();
+            if ($tenant) {
+                $customer = Customer::query()
+                    ->where('tenant_id', $tenant->id)
+                    ->where('email', $credentials['email'])
+                    ->where('is_active', true)
+                    ->first();
+
+                if ($customer && Hash::check($credentials['password'], $customer->password)) {
+                    Auth::guard('customer')->login($customer, $remember);
+                    RateLimiter::clear($this->throttleKey());
+
+                    return;
+                }
+            }
         }
 
         RateLimiter::hit($this->throttleKey());
@@ -93,6 +113,10 @@ class LoginRequest extends FormRequest
      */
     public function throttleKey(): string
     {
-        return Str::transliterate(Str::lower($this->string('email')).'|'.$this->ip());
+        return Str::transliterate(
+            Str::lower($this->string('email'))
+            .'|'.Str::lower((string) $this->input('tenant_code', ''))
+            .'|'.$this->ip()
+        );
     }
 }

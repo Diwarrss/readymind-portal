@@ -19,11 +19,10 @@ class DashboardController extends Controller
         $customer = $request->user('customer');
         $this->licenseService->syncLicensesForCustomer($customer);
 
-        $customer->load(['licenseSubscriptions', 'licensePrices']);
+        $customer->load(['licenseSubscriptions']);
 
         return Inertia::render('Portal/Dashboard', [
             'licenses' => $customer->licenseSubscriptions,
-            'licensePrices' => $customer->licensePrices->keyBy('offer_id'),
         ]);
     }
 }

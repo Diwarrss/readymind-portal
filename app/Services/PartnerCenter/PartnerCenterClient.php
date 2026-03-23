@@ -5,9 +5,19 @@ namespace App\Services\PartnerCenter;
 use App\Models\Tenant;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
 
 class PartnerCenterClient
 {
+    protected function defaultHeaders(array $extra = []): array
+    {
+        return array_merge([
+            'MS-RequestId' => (string) Str::uuid(),
+            'MS-CorrelationId' => (string) Str::uuid(),
+            'Accept' => 'application/json',
+        ], $extra);
+    }
+
     public function getAccessToken(Tenant $tenant): ?string
     {
         $clientId = $tenant->partner_center_client_id;
@@ -56,6 +66,7 @@ class PartnerCenterClient
         $url = "{$baseUrl}/v1/customers/{$customerTenantId}/subscriptions";
 
         $response = Http::withToken($token)
+            ->withHeaders($this->defaultHeaders())
             ->get($url);
 
         if (! $response->successful()) {
@@ -72,30 +83,135 @@ class PartnerCenterClient
         return $data['items'] ?? [];
     }
 
-    public function updateSubscriptionQuantity(
-        string $customerTenantId,
-        string $subscriptionId,
-        int $quantity,
-        Tenant $regionTenant
-    ): bool {
+    public function getSubscriptionById(string $customerTenantId, string $subscriptionId, Tenant $regionTenant): ?array
+    {
         $token = $this->getAccessToken($regionTenant);
         if (! $token) {
-            return false;
+            return null;
         }
 
         $baseUrl = config('partner_center.base_url');
         $url = "{$baseUrl}/v1/customers/{$customerTenantId}/subscriptions/{$subscriptionId}";
 
         $response = Http::withToken($token)
-            ->patch($url, [
-                'Quantity' => $quantity,
+            ->withHeaders($this->defaultHeaders())
+            ->get($url);
+
+        if (! $response->successful()) {
+            Log::error('Partner Center get subscription failed', [
+                'customer_tenant_id' => $customerTenantId,
+                'subscription_id' => $subscriptionId,
+                'status' => $response->status(),
+                'body' => $response->body(),
             ]);
+
+            return null;
+        }
+
+        $etag = $response->header('ETag') ?? $response->header('etag');
+        $subscription = $response->json();
+
+        return [
+            'subscription' => $subscription,
+            'etag' => $etag,
+        ];
+    }
+
+    public function updateSubscriptionQuantity(
+        string $customerTenantId,
+        string $subscriptionId,
+        int $quantity,
+        Tenant $regionTenant
+    ): bool {
+        $subscriptionResponse = $this->getSubscriptionById($customerTenantId, $subscriptionId, $regionTenant);
+        if (! $subscriptionResponse) {
+            return false;
+        }
+
+        $token = $this->getAccessToken($regionTenant);
+        if (! $token) {
+            return false;
+        }
+
+        $subscription = $subscriptionResponse['subscription'] ?? [];
+        $etag = $subscriptionResponse['etag'] ?? ($subscription['attributes']['etag'] ?? null);
+
+        $subscription['quantity'] = $quantity;
+        $subscription['Quantity'] = $quantity;
+
+        $baseUrl = config('partner_center.base_url');
+        $url = "{$baseUrl}/v1/customers/{$customerTenantId}/subscriptions/{$subscriptionId}";
+
+        $headers = $this->defaultHeaders();
+        if ($etag) {
+            $headers['If-Match'] = $etag;
+        }
+
+        $response = Http::withToken($token)
+            ->withHeaders($headers)
+            ->patch($url, $subscription);
 
         if (! $response->successful()) {
             Log::error('Partner Center update quantity failed', [
                 'customer_tenant_id' => $customerTenantId,
                 'subscription_id' => $subscriptionId,
                 'status' => $response->status(),
+                'body' => $response->body(),
+            ]);
+
+            return false;
+        }
+
+        return true;
+    }
+
+    public function decreaseSubscriptionQuantity(
+        string $customerTenantId,
+        string $subscriptionId,
+        int $quantity,
+        Tenant $regionTenant
+    ): bool {
+        return $this->updateSubscriptionQuantity($customerTenantId, $subscriptionId, $quantity, $regionTenant);
+    }
+
+    public function cancelSubscription(
+        string $customerTenantId,
+        string $subscriptionId,
+        Tenant $regionTenant
+    ): bool {
+        $subscriptionResponse = $this->getSubscriptionById($customerTenantId, $subscriptionId, $regionTenant);
+        if (! $subscriptionResponse) {
+            return false;
+        }
+
+        $token = $this->getAccessToken($regionTenant);
+        if (! $token) {
+            return false;
+        }
+
+        $subscription = $subscriptionResponse['subscription'] ?? [];
+        $etag = $subscriptionResponse['etag'] ?? ($subscription['attributes']['etag'] ?? null);
+        $subscription['status'] = 'deleted';
+        $subscription['Status'] = 'deleted';
+
+        $baseUrl = config('partner_center.base_url');
+        $url = "{$baseUrl}/v1/customers/{$customerTenantId}/subscriptions/{$subscriptionId}";
+
+        $headers = $this->defaultHeaders();
+        if ($etag) {
+            $headers['If-Match'] = $etag;
+        }
+
+        $response = Http::withToken($token)
+            ->withHeaders($headers)
+            ->patch($url, $subscription);
+
+        if (! $response->successful()) {
+            Log::error('Partner Center cancel subscription failed', [
+                'customer_tenant_id' => $customerTenantId,
+                'subscription_id' => $subscriptionId,
+                'status' => $response->status(),
+                'body' => $response->body(),
             ]);
 
             return false;

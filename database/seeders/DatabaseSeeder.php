@@ -22,7 +22,7 @@ class DatabaseSeeder extends Seeder
         ]);
 
         $admin = User::updateOrCreate(
-            ['email' => 'admin@readymind.com'],
+            ['email' => 'admin@readymind.ms'],
             ['name' => 'Admin', 'password' => bcrypt('password')]
         );
         $admin->assignRole('admin');

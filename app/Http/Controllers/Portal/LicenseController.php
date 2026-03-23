@@ -46,4 +46,34 @@ class LicenseController extends Controller
 
         return back()->with('success', 'Licencias actualizadas correctamente.');
     }
+
+    public function decrement(Request $request, LicenseSubscription $subscription)
+    {
+        $customer = $request->user('customer');
+
+        if ($subscription->customer_id !== $customer->id) {
+            abort(403);
+        }
+
+        $validated = $request->validate([
+            'delta' => ['required', 'integer', 'min:1'],
+        ]);
+
+        $result = $this->licenseService->decreaseQuantity(
+            $customer,
+            $subscription->partner_subscription_id,
+            $validated['delta']
+        );
+
+        if (! ($result['ok'] ?? false)) {
+            $message = match ($result['reason'] ?? null) {
+                'gap_expired' => 'No es posible reducir en este momento; la ventana de devolución ha expirado.',
+                default => 'No se pudo reducir la cantidad.',
+            };
+
+            return back()->with('error', $message);
+        }
+
+        return back()->with('success', 'Licencias reducidas correctamente.');
+    }
 }

@@ -29,11 +29,20 @@ class HandleInertiaRequests extends Middleware
      */
     public function share(Request $request): array
     {
+        $customer = $request->user('customer');
+        if ($customer) {
+            $customer->loadMissing('tenant');
+        }
+
         return [
             ...parent::share($request),
             'auth' => [
                 'user' => $request->user(),
-                'customer' => $request->user('customer'),
+                'customer' => $customer,
+            ],
+            'flash' => [
+                'success' => fn () => $request->session()->get('success'),
+                'error' => fn () => $request->session()->get('error'),
             ],
         ];
     }
